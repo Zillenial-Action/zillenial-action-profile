@@ -15,10 +15,10 @@ class ImageService
     protected int $quality = 75;
 
     /**
-     * Thumbnail dimensions.
+     * Lebar maksimum thumbnail (px). Tinggi mengikuti rasio gambar asli supaya poster
+     * potret tidak terpotong; cukup untuk kartu event selebar 280px di layar 2x.
      */
-    protected int $thumbnailWidth = 400;
-    protected int $thumbnailHeight = 300;
+    protected int $thumbnailWidth = 480;
 
     /**
      * Image manager.
@@ -54,12 +54,11 @@ class ImageService
     }
 
     /**
-     * Set thumbnail size.
+     * Set lebar maksimum thumbnail.
      */
-    public function setThumbnailSize(int $width, int $height): self
+    public function setThumbnailWidth(int $width): self
     {
-        $this->thumbnailWidth  = $width;
-        $this->thumbnailHeight = $height;
+        $this->thumbnailWidth = max(1, $width);
         return $this;
     }
 
@@ -98,7 +97,7 @@ class ImageService
         $thumbName = $filename . '_thumb.' . $extension;
         $thumbPath = $directory . '/' . $thumbName;
 
-        $image->cover($this->thumbnailWidth, $this->thumbnailHeight)
+        $image->scaleDown(width: $this->thumbnailWidth)
               ->toJpeg($this->quality)
               ->save($this->publicRoot($thumbPath));
 
@@ -173,6 +172,44 @@ class ImageService
             . $info['filename']
             . '_thumb.'
             . ($info['extension'] ?? 'jpg');
+    }
+
+    /**
+     * Buat thumbnail untuk gambar yang sudah tersimpan (mis. event lama yang di-upload
+     * sebelum thumbnail dibuat otomatis). Mengembalikan path thumbnail, atau null bila
+     * file aslinya tidak ada atau tidak bisa dibaca sebagai gambar.
+     */
+    public function makeThumbnail(string $originalPath): ?string
+    {
+        $original = $this->publicRoot($originalPath);
+        if (!File::isFile($original)) {
+            return null;
+        }
+
+        try {
+            $thumbPath = $this->getThumbnailPath($originalPath);
+
+            $this->manager->read($original)
+                ->scaleDown(width: $this->thumbnailWidth)
+                ->toJpeg($this->quality)
+                ->save($this->publicRoot($thumbPath));
+
+            return $thumbPath;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Path thumbnail bila filenya ada; null bila gambar kosong atau thumbnail belum dibuat.
+     */
+    public function thumbnailFor(?string $originalPath): ?string
+    {
+        if (!$originalPath || !$this->thumbnailExists($originalPath)) {
+            return null;
+        }
+
+        return $this->getThumbnailPath($originalPath);
     }
 
     /**

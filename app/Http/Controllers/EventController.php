@@ -88,11 +88,13 @@ class EventController extends Controller
             $data = $this->prepareEventData($data);
 
             if ($request->hasFile('image')) {
+                // Simpan juga thumbnail: dipakai kartu event di frontend (image_thumb).
                 $path = 'image/event/' . date('Y-m');
-                $data['image'] = $this->imageService->compress(
+                $images = $this->imageService->compressAndSave(
                     $request->file('image'),
                     $path
                 );
+                $data['image'] = $images['original'];
             }
 
             $data['status'] = true;

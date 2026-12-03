@@ -79,6 +79,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/transaksi/update', [TransaksiController::class, 'updateStatus'])->name('transaksi.update-status');
     Route::post('/transaksi/{transaksi}/kirim-email', [TransaksiController::class, 'sendTicketEmail'])->name('transaksi.send-email');
     Route::put('/event/update-status/{event}', [EventController::class, 'updateStatus'])->name('event.update.status');
+    Route::put('/event/update-beranda/{event}', [EventController::class, 'updateBeranda'])->name('event.update.beranda');
     Route::post('/event/description-image', [EventController::class, 'uploadDescriptionImage'])
         ->middleware('throttle:30,1')
         ->name('event.description-image');

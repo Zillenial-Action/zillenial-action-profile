@@ -16,8 +16,14 @@ class EventController extends Controller
         $search  = $request->string('search')->toString();
         $perPage = min((int) ($request->input('per_page', 12)), 50);
 
+        // ?beranda=1: hanya event yang dipilih admin untuk beranda Sostrip. Selama admin belum
+        // memilih satu pun, daftar event terbaru tetap dikirim supaya beranda tidak kosong.
+        $beranda = $request->boolean('beranda')
+            && Event::where('tampil_di_beranda', true)->exists();
+
         $events = Event::query()
             ->orderByDesc('id')
+            ->when($beranda, fn ($q) => $q->where('tampil_di_beranda', true))
             ->when($search, fn ($q) =>
                 $q->where(fn ($sub) =>
                     $sub->where('name', 'like', "%{$search}%")
@@ -33,6 +39,8 @@ class EventController extends Controller
                 'last_page'    => $events->lastPage(),
                 'total'        => $events->total(),
                 'per_page'     => $events->perPage(),
+                // Jumlah seluruh event; `total` hanya menghitung yang lolos filter.
+                'total_event'  => $beranda ? Event::count() : $events->total(),
             ],
         ]);
     }

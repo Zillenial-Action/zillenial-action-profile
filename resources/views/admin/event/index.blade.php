@@ -24,7 +24,15 @@
         {{-- Data card --}}
         <div class="card">
             <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
-                <span>Daftar Event</span>
+                <div>
+                    <span>Daftar Event</span>
+                    <div class="small text-muted fw-normal">
+                        Beranda Sostrip: {{ $jumlahBeranda }}/{{ \App\Models\Event::MAKS_BERANDA }} Social Trip dipilih.
+                        @if ($jumlahBeranda === 0)
+                            Selama belum ada yang dipilih, beranda menampilkan event terbaru.
+                        @endif
+                    </div>
+                </div>
                 <form method="GET" action="{{ route('event.search') }}" role="search"
                     style="width: min(320px, 100%);">
                     <div class="input-group">
@@ -45,6 +53,7 @@
                                 <th>Event</th>
                                 <th>Harga</th>
                                 <th>Status</th>
+                                <th>Beranda</th>
                                 <th>Waktu Mulai</th>
                                 <th>Waktu Berakhir</th>
                                 <th>Kota</th>
@@ -67,6 +76,20 @@
                                                 <button type="submit" class="btn btn-sm badge bg-success border-0">Y</button>
                                             @else
                                                 <button type="submit" class="btn btn-sm badge bg-danger border-0">N</button>
+                                            @endif
+                                        </form>
+                                    </td>
+                                    <td>
+                                        <form action="{{ route('event.update.beranda', $item->slug) }}" method="POST"
+                                            class="m-0">
+                                            @csrf
+                                            @method('PUT')
+                                            @if ($item->tampil_di_beranda)
+                                                <button type="submit" class="btn btn-sm badge bg-success border-0"
+                                                    title="Klik untuk melepas dari beranda">Tampil</button>
+                                            @else
+                                                <button type="submit" class="btn btn-sm badge bg-secondary border-0"
+                                                    title="Klik untuk menampilkan di beranda">Tidak</button>
                                             @endif
                                         </form>
                                     </td>
@@ -97,7 +120,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="9" class="text-center text-muted py-4">Belum ada event.</td>
+                                    <td colspan="10" class="text-center text-muted py-4">Belum ada event.</td>
                                 </tr>
                             @endforelse
                         </tbody>

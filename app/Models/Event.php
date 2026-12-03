@@ -30,6 +30,7 @@ use Illuminate\Support\Str;
  * @property bool $ada_baju
  * @property array<int, string>|null $ukuran_baju
  * @property bool $status
+ * @property bool $tampil_di_beranda
  * @property \Carbon\Carbon $waktu_mulai
  * @property \Carbon\Carbon $waktu_berakhir
  * @property string|null $nama_tempat
@@ -60,6 +61,11 @@ class Event extends Model
     public const UKURAN_BAJU_DEFAULT = ['XXS', 'XS', 'S', 'M', 'L', 'XL'];
 
     /**
+     * Jumlah maksimal event yang boleh dipilih admin untuk daftar Social Trip di beranda Sostrip.
+     */
+    public const MAKS_BERANDA = 5;
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array<int, string>
@@ -80,6 +86,7 @@ class Event extends Model
         'ada_baju',
         'ukuran_baju',
         'status',
+        'tampil_di_beranda',
         'waktu_mulai',
         'waktu_berakhir',
         'nama_tempat',
@@ -107,6 +114,7 @@ class Event extends Model
      */
     protected $casts = [
         'status' => 'boolean',
+        'tampil_di_beranda' => 'boolean',
         'waktu_mulai' => 'datetime',
         'waktu_berakhir' => 'datetime',
         'jumlah_tiket' => 'integer',

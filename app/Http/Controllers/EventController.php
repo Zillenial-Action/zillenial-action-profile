@@ -51,7 +51,9 @@ class EventController extends Controller
                     ->orderByDesc('created_at')
                     ->paginate(5);
 
-        return view('admin.event.index', compact('title', 'data'));
+        $jumlahBeranda = Event::where('tampil_di_beranda', true)->count();
+
+        return view('admin.event.index', compact('title', 'data', 'jumlahBeranda'));
     }
 
     /**
@@ -200,6 +202,8 @@ class EventController extends Controller
             $eventId   = $event->id;
             $eventName = $event->name;
 
+            // Event terhapus melepas slot berandanya supaya admin bisa memilih penggantinya.
+            $event->update(['tampil_di_beranda' => false]);
             $event->delete();
             Cache::forget('homepage_events');
 
@@ -298,7 +302,9 @@ class EventController extends Controller
             )
             ->paginate(5);
 
-        return view('admin.event.index', compact('title', 'data'));
+        $jumlahBeranda = Event::where('tampil_di_beranda', true)->count();
+
+        return view('admin.event.index', compact('title', 'data', 'jumlahBeranda'));
     }
 
     /**
@@ -327,6 +333,34 @@ class EventController extends Controller
             ]);
             return redirect()->route('event.index')->with('error', 'Gagal mengubah status');
         }
+    }
+
+    /**
+     * Pilih atau lepas event dari daftar Social Trip di beranda Sostrip (maksimal Event::MAKS_BERANDA).
+     */
+    public function updateBeranda(Event $event): RedirectResponse
+    {
+        if (! $event->tampil_di_beranda
+            && Event::where('tampil_di_beranda', true)->count() >= Event::MAKS_BERANDA) {
+            return redirect()->back()->with(
+                'error',
+                'Beranda sudah berisi ' . Event::MAKS_BERANDA . ' Social Trip. Lepas salah satu dulu sebelum memilih yang lain.'
+            );
+        }
+
+        $event->update(['tampil_di_beranda' => ! $event->tampil_di_beranda]);
+
+        Log::info('Event homepage selection updated', [
+            'event_id' => $event->id,
+            'event_name' => $event->name,
+            'tampil_di_beranda' => $event->tampil_di_beranda,
+            'user_id' => auth()->id(),
+        ]);
+
+        return redirect()->back()->with(
+            'success',
+            $event->tampil_di_beranda ? 'Event ditampilkan di beranda' : 'Event dilepas dari beranda'
+        );
     }
 
     /**

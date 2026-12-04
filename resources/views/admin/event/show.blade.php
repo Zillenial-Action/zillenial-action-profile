@@ -61,6 +61,16 @@
                                 Harga Tiket : @rupiah($event->harga)
                             </li>
                             <li class="list-group-item">
+                                Tiket Terjual : {{ (int) $event->tiket_terjual }}
+                            </li>
+                            <li class="list-group-item">
+                                Biaya Layanan : @rupiah($event->total_biaya_layanan ?? 0)
+                            </li>
+                            <li class="list-group-item">
+                                Pendapatan Bersih : <strong>@rupiah($event->pendapatan_bersih ?? 0)</strong>
+                                <div class="small text-muted">Total pembayaran transaksi Success dikurangi biaya layanan.</div>
+                            </li>
+                            <li class="list-group-item">
                                 @if ($event->status == 0)
                                     Status : <span class="badge bg-success"> Aktif</span>
                                 @else

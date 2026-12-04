@@ -157,7 +157,7 @@
                                     </p>
                                 </div>
                                 <div class="h-100 p-3 d-flex flex-column justify-content-center w-100">
-                                    <p><strong>Subtotal Tiket</strong></p>
+                                    <p><strong>Pendapatan Bersih</strong></p>
                                     <p>@rupiah($transaksi->subtotal)</p>
                                 </div>
                                 <div class="h-100 p-3 d-flex flex-column justify-content-center w-100">

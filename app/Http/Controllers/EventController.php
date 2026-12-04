@@ -48,6 +48,7 @@ class EventController extends Controller
         $title = 'Event';
 
         $data = Event::query()
+                    ->withPendapatan()
                     ->orderByDesc('created_at')
                     ->paginate(5);
 
@@ -128,6 +129,7 @@ class EventController extends Controller
     public function show(Event $event): View
     {
         $title = 'Show Event';
+        $event->loadPendapatan();
 
         return view('admin.event.show', compact('title', 'event'));
     }
@@ -291,6 +293,7 @@ class EventController extends Controller
         $title = 'Search Event';
 
         $data = Event::query()
+            ->withPendapatan()
             ->orderByDesc('created_at')
             ->when($request->search, fn($q) => 
                 $q->where(fn($query) => 

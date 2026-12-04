@@ -81,6 +81,21 @@ class TransaksiExportTest extends TestCase
         $this->assertSame('=cmd|calc', $sheet->getCell('Q2')->getValue());
     }
 
+    public function test_export_includes_net_revenue_and_service_fee(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Transaksi::factory()->create(['total_pembayaran' => 154000, 'subtotal' => 150000, 'biaya_layanan' => 4000]);
+
+        $sheet = $this->sheetFrom($this->get(route('transaksi.export'))->assertOk());
+
+        $this->assertSame('Pendapatan Bersih', $sheet->getCell('R1')->getValue());
+        $this->assertSame('Biaya Layanan', $sheet->getCell('S1')->getValue());
+        $this->assertEquals(150000, $sheet->getCell('R2')->getValue());
+        $this->assertEquals(4000, $sheet->getCell('S2')->getValue());
+        $this->assertSame('#,##0', $sheet->getStyle('R2')->getNumberFormat()->getFormatCode());
+    }
+
     public function test_customer_input_is_written_as_text_not_formula_or_number(): void
     {
         $this->actingAs(User::factory()->create());

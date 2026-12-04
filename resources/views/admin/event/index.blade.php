@@ -58,6 +58,9 @@
                                 <th>Waktu Berakhir</th>
                                 <th>Kota</th>
                                 <th>Jumlah Tiket</th>
+                                <th>Tiket Terjual</th>
+                                <th>Biaya Layanan</th>
+                                <th title="Total pembayaran transaksi Success dikurangi biaya layanan">Pendapatan Bersih</th>
                                 <th class="text-end">Aksi</th>
                             </tr>
                         </thead>
@@ -97,6 +100,9 @@
                                     <td>{{ $item->waktu_berakhir }}</td>
                                     <td>{{ $item->kota }}</td>
                                     <td>{{ $item->jumlah_tiket }}</td>
+                                    <td>{{ (int) $item->tiket_terjual }}</td>
+                                    <td>@rupiah($item->total_biaya_layanan ?? 0)</td>
+                                    <td class="fw-semibold">@rupiah($item->pendapatan_bersih ?? 0)</td>
                                     <td class="text-end">
                                         <div class="d-inline-flex gap-1">
                                             <a href="{{ route('event.show', $item->slug) }}"
@@ -120,7 +126,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="10" class="text-center text-muted py-4">Belum ada event.</td>
+                                    <td colspan="13" class="text-center text-muted py-4">Belum ada event.</td>
                                 </tr>
                             @endforelse
                         </tbody>

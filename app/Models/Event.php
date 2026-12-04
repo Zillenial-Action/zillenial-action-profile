@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\DescriptionImageService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -253,6 +254,38 @@ class Event extends Model
     public function transaksis(): HasMany
     {
         return $this->hasMany(Transaksi::class, 'id_event');
+    }
+
+    /**
+     * Ringkasan penjualan dari transaksi Success: pendapatan_bersih (total dibayar dikurangi
+     * biaya layanan), total_biaya_layanan, dan tiket_terjual. Bernilai null jika belum ada.
+     */
+    public function scopeWithPendapatan(Builder $query): Builder
+    {
+        $sukses = self::hanyaTransaksiSukses();
+
+        return $query
+            ->withSum(['transaksis as pendapatan_bersih' => $sukses], 'subtotal')
+            ->withSum(['transaksis as total_biaya_layanan' => $sukses], 'biaya_layanan')
+            ->withSum(['transaksis as tiket_terjual' => $sukses], 'jumlah_tiket');
+    }
+
+    /**
+     * Sama seperti scopeWithPendapatan, untuk satu event yang sudah dimuat.
+     */
+    public function loadPendapatan(): static
+    {
+        $sukses = self::hanyaTransaksiSukses();
+
+        return $this
+            ->loadSum(['transaksis as pendapatan_bersih' => $sukses], 'subtotal')
+            ->loadSum(['transaksis as total_biaya_layanan' => $sukses], 'biaya_layanan')
+            ->loadSum(['transaksis as tiket_terjual' => $sukses], 'jumlah_tiket');
+    }
+
+    private static function hanyaTransaksiSukses(): \Closure
+    {
+        return fn ($query) => $query->where('status_pembayaran', 'Success');
     }
 
     /**

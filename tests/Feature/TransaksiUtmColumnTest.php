@@ -48,4 +48,16 @@ class TransaksiUtmColumnTest extends TestCase
             ->assertSee('social-trip-garut')
             ->assertSee('Tanpa UTM');
     }
+
+    public function test_transaksi_table_shows_service_fee_and_net_revenue(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->transaksi('INV-FEE', ['total_pembayaran' => 154321, 'subtotal' => 150321, 'biaya_layanan' => 4000]);
+
+        $this->get(route('transaksi.index'))
+            ->assertOk()
+            ->assertSeeInOrder(['Total Pembayaran', 'Biaya Layanan', 'Pendapatan Bersih'])
+            ->assertSeeInOrder(['Rp. 154.321', 'Rp. 4.000', 'Rp. 150.321']);
+    }
 }

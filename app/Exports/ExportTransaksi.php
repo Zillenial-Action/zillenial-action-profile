@@ -61,7 +61,8 @@ class ExportTransaksi implements FromQuery, ShouldAutoSize, WithColumnFormatting
             'UTM Medium',
             'UTM Campaign',
             // Ditaruh di akhir supaya posisi kolom lama tidak bergeser.
-            'Subtotal Tiket',
+            // Total pembayaran dikurangi biaya layanan.
+            'Pendapatan Bersih',
             'Biaya Layanan',
         ];
     }

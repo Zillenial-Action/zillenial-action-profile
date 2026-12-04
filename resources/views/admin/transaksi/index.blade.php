@@ -135,6 +135,8 @@
                                 <th>Kode Voucher</th>
                                 <th>Potongan Voucher (Pertiket)</th>
                                 <th>Total Pembayaran</th>
+                                <th>Biaya Layanan</th>
+                                <th title="Total pembayaran dikurangi biaya layanan">Pendapatan Bersih</th>
                                 <th>Tanggal Register</th>
                                 <th>Status Pembayaran</th>
                                 <th>Tanggal Pembayaran</th>
@@ -176,6 +178,8 @@
                                         @endisset
                                     </td>
                                     <td>@rupiah($item->total_pembayaran)</td>
+                                    <td>@rupiah($item->biaya_layanan)</td>
+                                    <td class="fw-semibold">@rupiah($item->subtotal)</td>
                                     <td>{{ $item->tanggal_register }}</td>
                                     <td id="status-{{ $item->id }}">
                                         <select
@@ -238,7 +242,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="18" class="text-center text-muted py-4">Belum ada transaksi.</td>
+                                    <td colspan="20" class="text-center text-muted py-4">Belum ada transaksi.</td>
                                 </tr>
                             @endforelse
                         </tbody>

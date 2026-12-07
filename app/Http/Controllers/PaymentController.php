@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StorePaymentRequest;
 use App\Http\Requests\UpdatePaymentRequest;
 use App\Models\Payment;
+use App\Models\Transaksi;
 use App\Services\ImageService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -216,6 +217,8 @@ class PaymentController extends Controller
         try {
             $payment = Payment::onlyTrashed()->findOrFail($id);
             $payment->restore();
+            Cache::forget('active_payment_methods');
+            Cache::forget('portal_snap_payment_method');
 
             Log::info('Payment method restored', [
                 'payment_id' => $payment->id,
@@ -243,6 +246,16 @@ class PaymentController extends Controller
         try {
             $payment = Payment::onlyTrashed()->findOrFail($id);
             $paymentName = $payment->name;
+
+            // Riwayat transaksi tidak boleh ikut hilang. Cek sebelum menghapus gambar; FK RESTRICT
+            // di transaksis.id_payment menjadi pengaman kedua.
+            $dipakai = Transaksi::withTrashed()->where('id_payment', $payment->id)->count();
+            if ($dipakai > 0) {
+                return redirect()->route('payment.trashed')->with(
+                    'error',
+                    "Payment tidak bisa dihapus permanen karena masih dipakai {$dipakai} transaksi."
+                );
+            }
 
             // Delete image permanently
             if ($payment->image && file_exists(public_path($payment->image))) {

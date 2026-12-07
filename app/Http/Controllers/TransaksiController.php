@@ -191,11 +191,25 @@ class TransaksiController extends Controller
             $invoice     = $transaksi->invoice;
 
             DB::transaction(function () use ($transaksi) {
-                if ($transaksi->id_event) {
-                    Event::where('id', $transaksi->id_event)
-                        ->increment('jumlah_tiket', $transaksi->jumlah_tiket);
+                // Baca ulang dengan lock: status TERKINI menentukan apakah reservasi masih dipegang,
+                // supaya tidak balapan dengan webhook Midtrans atau cron expire.
+                $fresh = Transaksi::where('id', $transaksi->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $fresh) {
+                    return;
                 }
-                $transaksi->delete();
+
+                // Transaksi Failed sudah melepas stok tiket & kuota voucher; melepas lagi membuat stok dobel.
+                $dilepas = $fresh->status_pembayaran !== 'Failed';
+                if ($dilepas) {
+                    $this->checkoutService->releaseReservation($fresh);
+                }
+
+                // Dicatat supaya restore() membalik persis apa yang dilepas di sini.
+                $fresh->forceFill(['reservasi_dilepas_saat_hapus' => $dilepas])->save();
+                $fresh->delete();
             });
 
             Log::info('Transaction soft deleted', [
@@ -217,15 +231,37 @@ class TransaksiController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        try {
-            $transaksi = Transaksi::onlyTrashed()->findOrFail($id);
+        // Alasan penolakan dari reserveReservation() (stok/kuota habis) aman ditampilkan ke admin;
+        // pesan exception lain bisa berisi detail SQL, jadi tidak diteruskan.
+        $alasan = null;
 
-            DB::transaction(function () use ($transaksi) {
-                if ($transaksi->id_event) {
-                    Event::where('id', $transaksi->id_event)
-                        ->decrement('jumlah_tiket', $transaksi->jumlah_tiket);
+        try {
+            $transaksi = DB::transaction(function () use ($id, &$alasan) {
+                $fresh = Transaksi::onlyTrashed()
+                    ->where('id', $id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                // Kebalikan dari destroy(): ambil lagi apa yang dilepas saat dihapus. Ditolak (rollback,
+                // tetap terhapus) bila stok/kuota sudah terpakai transaksi lain.
+                $dilepas = $fresh->reservasi_dilepas_saat_hapus;
+                try {
+                    if ($dilepas === null) {
+                        $this->ambilLagiStokAturanLama($fresh);
+                    } elseif ((bool) $dilepas) {
+                        $this->checkoutService->reserveReservation($fresh);
+                    }
+                } catch (\Illuminate\Database\QueryException $e) {
+                    throw $e;
+                } catch (\Exception $e) {
+                    $alasan = $e->getMessage();
+                    throw $e;
                 }
-                $transaksi->restore();
+
+                $fresh->forceFill(['reservasi_dilepas_saat_hapus' => null]);
+                $fresh->restore();
+
+                return $fresh;
             });
 
             Log::info('Transaction restored', [
@@ -238,7 +274,30 @@ class TransaksiController extends Controller
         } catch (\Exception $e) {
             Log::error("Error restoring transaksi ID {$id}: " . $e->getMessage());
 
-            return redirect()->route('transaksi.trashed')->with('error', 'Gagal memulihkan transaksi');
+            $pesan = $alasan ? 'Gagal memulihkan transaksi: ' . $alasan : 'Gagal memulihkan transaksi';
+
+            return redirect()->route('transaksi.trashed')->with('error', $pesan);
+        }
+    }
+
+    /**
+     * Restore untuk transaksi yang dihapus sebelum kolom reservasi_dilepas_saat_hapus ada. Aturan hapus
+     * lama selalu menambah stok tiket (status apa pun) dan tidak melepas kuota voucher, jadi yang
+     * diambil lagi hanya stok tiket.
+     */
+    private function ambilLagiStokAturanLama(Transaksi $transaksi): void
+    {
+        if (! $transaksi->id_event) {
+            return;
+        }
+
+        $affected = Event::withTrashed()
+            ->where('id', $transaksi->id_event)
+            ->where('jumlah_tiket', '>=', $transaksi->jumlah_tiket)
+            ->decrement('jumlah_tiket', $transaksi->jumlah_tiket);
+
+        if ($affected === 0) {
+            throw new \Exception('Stok tiket tidak mencukupi untuk mengaktifkan kembali transaksi ini.');
         }
     }
 
@@ -326,13 +385,15 @@ class TransaksiController extends Controller
 
     private function applyFilters(Builder $query, Request $request): Builder
     {
+        $awal  = $this->parseTanggal($request->tanggal_awal);
+        $akhir = $this->parseTanggal($request->tanggal_akhir);
+
+        // Rentang [awal 00:00, akhir+1 hari 00:00) alih-alih whereDate(): DATE(kolom) mematikan index
+        // tanggal_register. Hanya tanggal awal = satu hari itu; hanya tanggal akhir = tidak difilter.
         return $query
-            ->when($request->tanggal_awal && $request->tanggal_akhir, fn($q) =>
-                $q->whereDate('tanggal_register', '>=', $request->tanggal_awal)
-                  ->whereDate('tanggal_register', '<=', $request->tanggal_akhir)
-            )
-            ->when($request->tanggal_awal && !$request->tanggal_akhir, fn($q) =>
-                $q->whereDate('tanggal_register', $request->tanggal_awal)
+            ->when($awal, fn($q) =>
+                $q->where('tanggal_register', '>=', $awal)
+                  ->where('tanggal_register', '<', ($akhir ?? $awal)->copy()->addDay())
             )
             ->when($request->id_event, fn($q) =>
                 $q->where('id_event', $request->id_event)
@@ -343,6 +404,25 @@ class TransaksiController extends Controller
             ->when($request->id_payment, fn($q) =>
                 $q->where('id_payment', $request->id_payment)
             );
+    }
+
+    /**
+     * Tanggal dari input type="date" (Y-m-d) di awal hari; null bila kosong atau tidak valid
+     * (mis. 2026-02-31), supaya input aneh diabaikan alih-alih membuat error 500.
+     */
+    private function parseTanggal(mixed $value): ?Carbon
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        try {
+            $tanggal = Carbon::createFromFormat('!Y-m-d', $value);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $tanggal && $tanggal->format('Y-m-d') === $value ? $tanggal : null;
     }
 
     private function applySearch(Builder $query, Request $request): Builder

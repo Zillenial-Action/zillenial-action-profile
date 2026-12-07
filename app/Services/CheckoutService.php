@@ -289,15 +289,16 @@ class CheckoutService
      */
     public function releaseReservation(Transaksi $transaksi): void
     {
-        // 1. Kembalikan stok tiket
+        // 1. Kembalikan stok tiket. withTrashed: event yang di-soft-delete tetap dicatat, supaya
+        //    stoknya seimbang dengan reserveReservation() bila event dan transaksinya dipulihkan.
         if ($transaksi->id_event) {
-            Event::where('id', $transaksi->id_event)
+            Event::withTrashed()->where('id', $transaksi->id_event)
                 ->increment('jumlah_tiket', $transaksi->jumlah_tiket);
         }
 
         // 2. Kembalikan kuota voucher internal
         if ($transaksi->id_voucher) {
-            $voucher = KodeVoucher::where('id', $transaksi->id_voucher)
+            $voucher = KodeVoucher::withTrashed()->where('id', $transaksi->id_voucher)
                 ->lockForUpdate()
                 ->first();
 
@@ -335,7 +336,7 @@ class CheckoutService
     public function reserveReservation(Transaksi $transaksi): void
     {
         if ($transaksi->id_event) {
-            $affected = Event::where('id', $transaksi->id_event)
+            $affected = Event::withTrashed()->where('id', $transaksi->id_event)
                 ->where('jumlah_tiket', '>=', $transaksi->jumlah_tiket)
                 ->decrement('jumlah_tiket', $transaksi->jumlah_tiket);
 
@@ -345,7 +346,7 @@ class CheckoutService
         }
 
         if ($transaksi->id_voucher) {
-            $voucher = KodeVoucher::where('id', $transaksi->id_voucher)
+            $voucher = KodeVoucher::withTrashed()->where('id', $transaksi->id_voucher)
                 ->lockForUpdate()
                 ->first();
 

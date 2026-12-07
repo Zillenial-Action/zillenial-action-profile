@@ -234,6 +234,7 @@ class EventController extends Controller
         try {
             $event = Event::onlyTrashed()->findOrFail($id);
             $event->restore();
+            Cache::forget('homepage_events');
 
             Log::info('Event restored', [
                 'event_id' => $event->id,
@@ -318,6 +319,8 @@ class EventController extends Controller
         try {
             $oldStatus = $event->status;
             $event->update(['status' => !$event->status]);
+            // Beranda hanya menampilkan event aktif; tanpa ini event yang dinonaktifkan tetap tampil sampai cache habis.
+            Cache::forget('homepage_events');
 
             Log::info('Event status updated', [
                 'event_id' => $event->id,

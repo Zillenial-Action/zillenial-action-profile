@@ -177,6 +177,10 @@ class MidtransService
             $va = (array) $response['va_numbers'][0];
             $instructions['bank'] = $va['bank'] ?? null;
             $instructions['va_number'] = $va['va_number'] ?? null;
+        } elseif (! empty($response['permata_va_number'])) {
+            // Permata tidak memakai va_numbers; nomornya ada di field tersendiri tanpa nama bank.
+            $instructions['bank'] = 'permata';
+            $instructions['va_number'] = $response['permata_va_number'];
         }
 
         if (! empty($response['bill_key'])) {

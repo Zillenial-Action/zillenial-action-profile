@@ -29,6 +29,10 @@ Route::post('/checkout', [Api\CheckoutController::class, 'store'])
 Route::get('/transaksi/{invoice}', [Api\TransaksiController::class, 'show'])
     ->middleware('throttle:transaction-status');
 
+// Ganti metode pembayaran pesanan yang belum dibayar
+Route::post('/transaksi/{invoice}/payment-method', [Api\TransaksiController::class, 'changePaymentMethod'])
+    ->middleware('throttle:checkout');
+
 // Event halaman Sostrip untuk Meta Conversions API (pasangan server dari pixel browser).
 Route::post('/meta/events', [Api\MetaEventController::class, 'store'])
     ->middleware('throttle:meta-events');

@@ -115,13 +115,3 @@ class MidtransChargeResponseTest extends TestCase
         ];
     }
 }
-
-class MidtransHttpStub
-{
-    public static bool $stubHttp = false;
-
-    public static string $stubHttpResponse = '';
-
-    /** @var array<string, mixed> */
-    public static array $lastHttpRequest = [];
-}

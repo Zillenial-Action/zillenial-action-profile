@@ -118,7 +118,7 @@ class CheckoutController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),
-            ], 409);
+            ] + ($e->kode ? ['code' => $e->kode] : []), 409);
         } catch (\Exception $e) {
             Log::error('API checkout failed', [
                 'event_slug' => $data['event_slug'],

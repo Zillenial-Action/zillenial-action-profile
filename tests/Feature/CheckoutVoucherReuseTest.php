@@ -94,7 +94,7 @@ class CheckoutVoucherReuseTest extends TestCase
 
         $this->checkout()
             ->assertStatus(409)
-            ->assertExactJson(['success' => false, 'message' => self::PESAN_PENDING]);
+            ->assertExactJson(['success' => false, 'message' => self::PESAN_PENDING, 'code' => 'voucher_pending']);
 
         $this->assertDatabaseCount('transaksis', 1);
         $this->assertSame(9, $this->event->fresh()->jumlah_tiket);

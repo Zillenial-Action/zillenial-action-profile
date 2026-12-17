@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use Midtrans\Config;
 use Midtrans\CoreApi;
 use Midtrans\Snap;
+use Midtrans\Transaction;
 
 /**
  * Class MidtransService
@@ -19,6 +20,12 @@ use Midtrans\Snap;
  */
 class MidtransService
 {
+    public const CANCEL_DIBATALKAN = 'dibatalkan';
+
+    public const CANCEL_LUNAS = 'lunas';
+
+    public const CANCEL_GAGAL = 'gagal';
+
     public function __construct()
     {
         Config::$serverKey = config('midtrans.server_key');
@@ -132,6 +139,50 @@ class MidtransService
         ]);
 
         return $instructions;
+    }
+
+    /**
+     * Batalkan tagihan yang belum dibayar supaya tidak bisa dibayar lagi.
+     *
+     * Bila Midtrans menolak atau jawabannya tidak sampai, status transaksi ditanyakan ulang:
+     * hasilnya CANCEL_DIBATALKAN hanya jika Midtrans memastikan tagihannya memang sudah mati.
+     *
+     * @return self::CANCEL_*
+     */
+    public function cancelCharge(string $invoice): string
+    {
+        $kodeCancel = null;
+
+        try {
+            $kodeCancel = (string) Transaction::cancel($invoice);
+            if ($kodeCancel === '200') {
+                return self::CANCEL_DIBATALKAN;
+            }
+        } catch (\Throwable $e) {
+            $kodeCancel = (string) $e->getCode();
+        }
+
+        try {
+            $status = Transaction::status($invoice)->transaction_status ?? null;
+        } catch (\Throwable $e) {
+            $status = null;
+        }
+
+        if (in_array($status, ['cancel', 'expire', 'deny', 'failure'], true)) {
+            return self::CANCEL_DIBATALKAN;
+        }
+
+        if (in_array($status, ['settlement', 'capture'], true)) {
+            return self::CANCEL_LUNAS;
+        }
+
+        Log::warning('Midtrans: tagihan belum bisa dibatalkan', [
+            'invoice'     => $invoice,
+            'kode_cancel' => $kodeCancel,
+            'status'      => $status,
+        ]);
+
+        return self::CANCEL_GAGAL;
     }
 
     /**

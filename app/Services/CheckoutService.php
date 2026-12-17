@@ -92,7 +92,7 @@ class CheckoutService
                             // Voucher eksternal sudah hangus di partner saat checkout, jadi tidak bisa dicoba lagi.
                             throw new CheckoutRejectedException($appliedVoucher->is_external
                                 ? 'Masih ada pesanan belum dibayar dengan voucher ini. Selesaikan pembayarannya.'
-                                : 'Masih ada pesanan belum dibayar dengan voucher ini. Selesaikan pembayarannya, atau coba lagi setelah pesanan itu otomatis dibatalkan.');
+                                : 'Masih ada pesanan belum dibayar dengan voucher ini. Selesaikan pembayarannya, atau coba lagi setelah pesanan itu otomatis dibatalkan.', CheckoutRejectedException::VOUCHER_PENDING);
                         }
 
                         $remaining = $appliedVoucher->kuota - $appliedVoucher->digunakan;
@@ -118,7 +118,7 @@ class CheckoutService
                 // 4. Buat transaksi. Data pengunjung disimpan mentah — volunteer & pivot
                 // baru dibuat oleh materializeVolunteers() saat status_pembayaran = Success,
                 // supaya transaksi gagal/expired tidak pernah meninggalkan data personal.
-                $invoice   = date('YmdHis') . uniqid();
+                $invoice   = $this->generateInvoice();
                 $utamaData = $pengunjung[0];
 
                 $transaksi = Transaksi::create($tracking + [
@@ -196,6 +196,134 @@ class CheckoutService
         ]);
 
         return $transaksi;
+    }
+
+    /**
+     * Ganti metode pembayaran pesanan Pending. Midtrans tidak mengizinkan order_id dipakai ulang,
+     * jadi dibuat transaksi pengganti yang mewarisi peserta, voucher, dan subtotal pesanan lama;
+     * hanya biaya layanan yang dihitung ulang.
+     *
+     * Pengganti dibuat dengan status Failed (tanpa reservasi) dan baru menjadi Pending saat
+     * reservasinya dipindahkan. Jadi bila proses berhenti di tengah jalan, stok tetap benar dan
+     * pesanan lama tetap berlaku selama tagihannya belum dibatalkan.
+     *
+     * Pemanggil wajib mencegah dua penggantian berjalan bersamaan untuk invoice yang sama.
+     *
+     * @throws CheckoutRejectedException
+     */
+    public function changePaymentMethod(Transaksi $lama, Payment $payment): Transaksi
+    {
+        if (! $payment->status || $payment->type !== 'midtrans' || ! $payment->midtrans_payment_type) {
+            throw new CheckoutRejectedException('Metode pembayaran tidak tersedia.');
+        }
+
+        // Pesanan Snap (portal lama) memilih metodenya di popup Midtrans.
+        if ($lama->status_pembayaran !== 'Pending' || empty($lama->payment_instructions)) {
+            throw new CheckoutRejectedException('Metode pembayaran pesanan ini tidak bisa diganti lagi.');
+        }
+
+        if ((int) $lama->id_payment === (int) $payment->id) {
+            throw new CheckoutRejectedException('Pesanan ini sudah memakai metode pembayaran tersebut.');
+        }
+
+        $biayaLayanan = $this->serviceFee->calculate($payment, (int) $lama->subtotal, $lama->jumlah_tiket);
+
+        $baru = $lama->replicate([
+            'public_token', 'snap_token', 'payment_instructions', 'tanggal_pembayaran',
+            'meta_purchase_sent_at', 'reservasi_dilepas_saat_hapus',
+        ])->unsetRelations()->fill([
+            'invoice'             => $this->generateInvoice(),
+            'status_pembayaran'   => 'Failed',
+            'tanggal_register'    => now(),
+            'id_payment'          => $payment->id,
+            'biaya_layanan'       => $biayaLayanan['amount'],
+            'biaya_layanan_tipe'  => $biayaLayanan['tipe'],
+            'biaya_layanan_nilai' => $biayaLayanan['nilai'],
+            'total_pembayaran'    => (int) $lama->subtotal + $biayaLayanan['amount'],
+        ]);
+        $baru->save();
+
+        try {
+            // Tagihan baru dibuat sebelum yang lama dibatalkan: metode yang bermasalah tidak
+            // boleh menghilangkan pesanan yang masih bisa dibayar.
+            try {
+                $this->createPaymentInstrument($baru, $payment);
+            } catch (\Exception $e) {
+                throw new CheckoutRejectedException('Metode pembayaran ini sedang bermasalah. Pesananmu yang sekarang masih berlaku, atau pilih metode lain.');
+            }
+
+            match ($this->midtransService->cancelCharge($lama->invoice)) {
+                MidtransService::CANCEL_DIBATALKAN => null,
+                MidtransService::CANCEL_LUNAS => throw $this->sudahDibayar(),
+                default => throw new CheckoutRejectedException('Metode pembayaran belum bisa diganti. Coba lagi sebentar lagi.'),
+            };
+
+            $this->pindahkanReservasi($lama, $baru);
+        } catch (\Throwable $e) {
+            $this->midtransService->cancelCharge($baru->invoice);
+
+            throw $e;
+        }
+
+        Log::info('Metode pembayaran diganti', [
+            'invoice_lama' => $lama->invoice,
+            'invoice_baru' => $baru->invoice,
+            'channel'      => $payment->midtrans_payment_type,
+            'total'        => $baru->total_pembayaran,
+        ]);
+
+        return $baru;
+    }
+
+    private function pindahkanReservasi(Transaksi $lama, Transaksi $baru): void
+    {
+        try {
+            DB::transaction(function () use ($lama, $baru) {
+                $fresh = Transaksi::whereKey($lama->id)->lockForUpdate()->firstOrFail();
+
+                if ($fresh->status_pembayaran === 'Success') {
+                    throw $this->sudahDibayar();
+                }
+
+                if ($fresh->status_pembayaran === 'Pending') {
+                    // Stok dan kuota tidak disentuh: reservasinya berpindah ke pengganti.
+                    $fresh->update(['status_pembayaran' => 'Failed', 'meta_tracking' => null]);
+                } else {
+                    // Webhook "cancel" tiba lebih dulu dan sudah melepas reservasi, jadi ambil lagi.
+                    $this->reserveReservation($baru);
+
+                    $voucherTerpakai = $baru->id_voucher && Transaksi::where('id_voucher', $baru->id_voucher)
+                        ->where('email', $baru->email)
+                        ->whereIn('status_pembayaran', ['Pending', 'Success'])
+                        ->exists();
+                    if ($voucherTerpakai) {
+                        throw new \RuntimeException('Voucher sudah dipakai pesanan lain dengan email yang sama.');
+                    }
+                }
+
+                $baru->update(['status_pembayaran' => 'Pending']);
+            });
+        } catch (CheckoutRejectedException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::error('Ganti metode pembayaran gagal setelah tagihan lama dibatalkan', [
+                'invoice_lama' => $lama->invoice,
+                'invoice_baru' => $baru->invoice,
+                'error'        => $e->getMessage(),
+            ]);
+
+            throw new CheckoutRejectedException('Pesanan lama sudah dibatalkan, tetapi penggantinya gagal dibuat. Silakan buat pesanan baru.');
+        }
+    }
+
+    private function sudahDibayar(): CheckoutRejectedException
+    {
+        return new CheckoutRejectedException('Pembayaran pesanan ini sudah diterima, jadi metodenya tidak bisa diganti.');
+    }
+
+    private function generateInvoice(): string
+    {
+        return date('YmdHis') . uniqid();
     }
 
     /**

@@ -16,6 +16,7 @@ class TransaksiStatusResource extends JsonResource
             'biaya_layanan'     => $this->biaya_layanan,
             'total_pembayaran'  => $this->total_pembayaran,
             'jumlah_tiket'      => $this->jumlah_tiket,
+            'payment_method_id'    => $this->id_payment,
             'payment_channel'      => $this->payment?->midtrans_payment_type,
             'payment_instructions' => $this->payment_instructions,
             'event'             => $this->whenLoaded('event', fn () => [

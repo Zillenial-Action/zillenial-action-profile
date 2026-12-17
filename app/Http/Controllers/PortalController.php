@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\CheckoutRejectedException;
 use App\Models\Event;
 use App\Models\Payment;
 use App\Models\Transaksi;
@@ -103,7 +104,7 @@ class PortalController extends Controller
             'pengunjung.*.name'    => ['required', 'string', 'min:3', 'max:100', 'regex:/^[a-zA-Z\s]+$/'],
             'pengunjung.*.telepon' => ['required', 'string', 'min:9', 'max:13', 'regex:/^[0-9]+$/'],
             'pengunjung.*.email'   => ['required', 'email:rfc,dns', 'max:255'],
-            'voucher_code'         => 'nullable|string',
+            'voucher_code'         => 'nullable|string|max:100',
         ], [
             'pengunjung.*.name.required'    => 'Nama wajib diisi',
             'pengunjung.*.name.min'         => 'Nama minimal 3 karakter',
@@ -148,6 +149,15 @@ class PortalController extends Controller
             return redirect()
                 ->route('invoice', ['invoice' => $transaksi->invoice, 'token' => $transaksi->public_token])
                 ->with('success', 'Transaksi berhasil');
+        } catch (CheckoutRejectedException $e) {
+            Log::info('Checkout portal ditolak', [
+                'event_slug'   => $slug,
+                'voucher_code' => preg_replace('/[^A-Za-z0-9_-]/', '', $request->voucher_code ?? ''), // cegah entri log palsu
+                'alasan'       => $e->getMessage(),
+                'ip'           => $request->ip(),
+            ]);
+
+            return redirect()->back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             Log::error('Transaction failed via portal', [
                 'event_slug' => $slug,

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\CheckoutRejectedException;
 use App\Models\Event;
 use App\Models\KodeVoucher;
 use App\Models\Payment;
@@ -25,6 +26,7 @@ class CheckoutService
      *
      * @param  array<int, array{name: string, email: string, telepon: string, jenis_kelamin?: string, domisili?: string, ukuran_baju?: string}>  $pengunjung
      * @param  array<string, mixed>  $tracking  Atribut UTM dari UtmData::toAttributes().
+     * @throws CheckoutRejectedException  Ditolak aturan bisnis; pesannya untuk pembeli.
      * @throws \Exception
      */
     public function process(
@@ -37,11 +39,11 @@ class CheckoutService
         array $tracking = []
     ): Transaksi {
         if (! $payment->status || $payment->type !== 'midtrans') {
-            throw new \Exception('Metode pembayaran tidak tersedia.');
+            throw new CheckoutRejectedException('Metode pembayaran tidak tersedia.');
         }
 
         if (! $event->isActive()) {
-            throw new \Exception('Event sudah sold out.');
+            throw new CheckoutRejectedException('Event sudah sold out.');
         }
 
         // ── Fase 1: Semua operasi DB dalam satu transaction pendek ────────────
@@ -60,7 +62,7 @@ class CheckoutService
                     ->decrement('jumlah_tiket', $jumlahTiket);
 
                 if ($affected === 0) {
-                    throw new \Exception('Tiket sudah sold out atau jumlah tiket tidak mencukupi.');
+                    throw new CheckoutRejectedException('Tiket sudah sold out atau jumlah tiket tidak mencukupi.');
                 }
 
                 // 2. Proses voucher
@@ -77,18 +79,25 @@ class CheckoutService
                         ->first();
 
                     if ($appliedVoucher) {
-                        $remaining = $appliedVoucher->kuota - $appliedVoucher->digunakan;
-                        if ($remaining < $jumlahTiket) {
-                            throw new \Exception("Kuota voucher tidak mencukupi. Tersisa {$remaining} kuota, dibutuhkan {$jumlahTiket}.");
-                        }
-
-                        $emailUtama   = $pengunjung[0]['email'];
-                        $sudahDipakai = Transaksi::where('id_voucher', $appliedVoucher->id)
+                        // Sebelum cek kuota: kuota terakhir bisa jadi dipegang pesanan Pending pembeli ini sendiri.
+                        $emailUtama    = $pengunjung[0]['email'];
+                        $statusPesanan = Transaksi::where('id_voucher', $appliedVoucher->id)
                             ->where('email', $emailUtama)
                             ->whereIn('status_pembayaran', ['Pending', 'Success'])
-                            ->exists();
-                        if ($sudahDipakai) {
-                            throw new \Exception('Voucher ini sudah pernah digunakan oleh email ' . $emailUtama . '.');
+                            ->pluck('status_pembayaran');
+                        if ($statusPesanan->contains('Success')) {
+                            throw new CheckoutRejectedException('Voucher ini sudah pernah digunakan oleh email ' . $emailUtama . '.');
+                        }
+                        if ($statusPesanan->isNotEmpty()) {
+                            // Voucher eksternal sudah hangus di partner saat checkout, jadi tidak bisa dicoba lagi.
+                            throw new CheckoutRejectedException($appliedVoucher->is_external
+                                ? 'Masih ada pesanan belum dibayar dengan voucher ini. Selesaikan pembayarannya.'
+                                : 'Masih ada pesanan belum dibayar dengan voucher ini. Selesaikan pembayarannya, atau coba lagi setelah pesanan itu otomatis dibatalkan.');
+                        }
+
+                        $remaining = $appliedVoucher->kuota - $appliedVoucher->digunakan;
+                        if ($remaining < $jumlahTiket) {
+                            throw new CheckoutRejectedException("Kuota voucher tidak mencukupi. Tersisa {$remaining} kuota, dibutuhkan {$jumlahTiket}.");
                         }
 
                         if ($appliedVoucher->id_fundraiser_program) {
@@ -134,6 +143,9 @@ class CheckoutService
                     'pengunjung_data'    => $pengunjung,
                 ]);
             });
+        } catch (CheckoutRejectedException $e) {
+            // Dicatat sekali oleh controller sebagai info.
+            throw $e;
         } catch (\Exception $e) {
             Log::error('Checkout process gagal (fase DB): ' . $e->getMessage(), [
                 'event_id'     => $event->id ?? null,
@@ -378,7 +390,7 @@ class CheckoutService
         $owner = $voucher->customer;
 
         if ($owner && ($owner->id === $customerId || strcasecmp($owner->email, $emailUtama) === 0)) {
-            throw new \Exception('Kode fundraiser tidak bisa dipakai oleh pemilik kodenya sendiri.');
+            throw new CheckoutRejectedException('Kode fundraiser tidak bisa dipakai oleh pemilik kodenya sendiri.');
         }
 
         return (int) ($voucher->fundraiserProgram?->nilai_komisi ?? 0) * $jumlahTiket;

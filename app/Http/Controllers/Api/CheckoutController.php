@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\CheckoutRejectedException;
 use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\Payment;
@@ -106,6 +107,18 @@ class CheckoutController extends Controller
                 'payment_channel'      => $payment->midtrans_payment_type,
                 'payment_instructions' => $transaksi->payment_instructions,
             ]);
+        } catch (CheckoutRejectedException $e) {
+            Log::info('API checkout ditolak', [
+                'event_slug'   => $data['event_slug'],
+                'voucher_code' => preg_replace('/[^A-Za-z0-9_-]/', '', $data['voucher_code'] ?? ''), // cegah entri log palsu
+                'alasan'       => $e->getMessage(),
+                'ip'           => $request->ip(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 409);
         } catch (\Exception $e) {
             Log::error('API checkout failed', [
                 'event_slug' => $data['event_slug'],

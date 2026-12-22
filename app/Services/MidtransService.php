@@ -202,6 +202,54 @@ class MidtransService
     }
 
     /**
+     * Status pembayaran menurut Midtrans, untuk pesanan yang notifikasinya tidak sampai.
+     *
+     * @return string|null Success, Failed, atau Pending; null bila belum bisa dipastikan.
+     */
+    public function paymentStatus(string $invoice): ?string
+    {
+        try {
+            $response = Transaction::status($invoice);
+        } catch (\Throwable $e) {
+            // Tidak dikenal Midtrans: tagihannya tidak pernah ada, jadi tidak mungkin sudah dibayar.
+            if ((int) $e->getCode() === 404) {
+                return 'Failed';
+            }
+
+            Log::warning('Midtrans: status pembayaran tidak bisa dicek', [
+                'invoice' => $invoice,
+                'kode'    => $e->getCode(),
+            ]);
+
+            return null;
+        }
+
+        $transactionStatus = (string) ($response->transaction_status ?? '');
+        $fraudStatus = $response->fraud_status ?? null;
+
+        // Kartu masih ditinjau: bisa disetujui nanti.
+        if ($transactionStatus === 'capture' && $fraudStatus === 'challenge') {
+            return 'Pending';
+        }
+
+        // Uangnya sudah dikembalikan seluruhnya, jadi stoknya boleh dilepas.
+        if ($transactionStatus === 'refund') {
+            return 'Failed';
+        }
+
+        $status = $this->resolveStatus($transactionStatus, $fraudStatus);
+
+        if ($status === null) {
+            Log::error('Midtrans: status pembayaran tidak dikenali; pesanan tetap Pending dan perlu penanganan manual', [
+                'invoice'            => $invoice,
+                'transaction_status' => $transactionStatus,
+            ]);
+        }
+
+        return $status;
+    }
+
+    /**
      * Rincian item Snap. Midtrans menolak transaksi bila jumlah price x quantity tidak sama
      * dengan gross_amount, jadi tiket = total dikurangi biaya layanan.
      *
@@ -285,6 +333,10 @@ class MidtransService
         foreach (['order_id', 'transaction_status', 'gross_amount', 'status_code', 'signature_key'] as $field) {
             if (empty($payload[$field])) {
                 throw new InvalidArgumentException("Missing Midtrans notification field: {$field}.");
+            }
+
+            if (! is_scalar($payload[$field])) {
+                throw new InvalidArgumentException("Invalid Midtrans notification field: {$field}.");
             }
         }
 

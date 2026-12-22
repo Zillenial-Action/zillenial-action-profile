@@ -64,6 +64,11 @@ class ChangePaymentMethodTest extends TestCase
                     : ['bank' => 'bni', 'va_number' => '9881234567'];
             }
 
+            public function paymentStatus(string $invoice): ?string
+            {
+                return 'Failed';
+            }
+
             public function cancelCharge(string $invoice): string
             {
                 $this->cancelled[] = $invoice;

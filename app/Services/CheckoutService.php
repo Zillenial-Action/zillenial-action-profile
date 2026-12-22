@@ -8,6 +8,7 @@ use App\Models\KodeVoucher;
 use App\Models\Payment;
 use App\Models\Transaksi;
 use App\Models\Volunteer;
+use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -226,15 +227,17 @@ class CheckoutService
             throw new CheckoutRejectedException('Pesanan ini sudah memakai metode pembayaran tersebut.');
         }
 
+        $this->pastikanMasihBisaDiganti($lama);
+
         $biayaLayanan = $this->serviceFee->calculate($payment, (int) $lama->subtotal, $lama->jumlah_tiket);
 
+        // tanggal_register ikut disalin: batas waktu mengganti dihitung dari pesanan pertama.
         $baru = $lama->replicate([
-            'public_token', 'snap_token', 'payment_instructions', 'tanggal_pembayaran',
+            'id_pengganti', 'public_token', 'snap_token', 'payment_instructions', 'tanggal_pembayaran',
             'meta_purchase_sent_at', 'reservasi_dilepas_saat_hapus',
         ])->unsetRelations()->fill([
             'invoice'             => $this->generateInvoice(),
             'status_pembayaran'   => 'Failed',
-            'tanggal_register'    => now(),
             'id_payment'          => $payment->id,
             'biaya_layanan'       => $biayaLayanan['amount'],
             'biaya_layanan_tipe'  => $biayaLayanan['tipe'],
@@ -260,7 +263,7 @@ class CheckoutService
 
             $this->pindahkanReservasi($lama, $baru);
         } catch (\Throwable $e) {
-            $this->midtransService->cancelCharge($baru->invoice);
+            $this->buangPengganti($baru);
 
             throw $e;
         }
@@ -275,6 +278,45 @@ class CheckoutService
         return $baru;
     }
 
+    /**
+     * Tiap penggantian membuat tagihan dengan masa bayar baru. Tanpa batas, satu pesanan bisa menahan
+     * stok dan harga lama terus-menerus.
+     *
+     * @throws CheckoutRejectedException
+     */
+    private function pastikanMasihBisaDiganti(Transaksi $lama): void
+    {
+        $batasBayar = $lama->payment_instructions['expiry_time'] ?? null;
+        if ($batasBayar && rescue(fn () => Carbon::parse($batasBayar)->isPast(), false, false)) {
+            throw new CheckoutRejectedException('Waktu pembayaran pesanan ini sudah habis. Silakan buat pesanan baru.');
+        }
+
+        if ($lama->tanggal_register?->lt(now()->subMinutes(config('midtrans.change_method_max_minutes')))) {
+            throw new CheckoutRejectedException('Batas waktu mengganti metode sudah lewat. Selesaikan pembayaran dengan metode yang sekarang.');
+        }
+
+        if (! $lama->event?->status) {
+            throw new CheckoutRejectedException('Event ini sudah ditutup, jadi metode pembayarannya tidak bisa diganti.');
+        }
+    }
+
+    /**
+     * Bersihkan pengganti yang batal dipakai supaya tidak tampil sebagai pesanan gagal. Barisnya hanya
+     * disimpan bila tagihannya mungkin masih bisa dibayar, karena webhook perlu menemukannya.
+     */
+    private function buangPengganti(Transaksi $baru): void
+    {
+        $hasil = $this->midtransService->cancelCharge($baru->invoice);
+
+        if (in_array($hasil, [MidtransService::CANCEL_DIBATALKAN, MidtransService::CANCEL_TIDAK_ADA], true)) {
+            $baru->forceDelete();
+
+            return;
+        }
+
+        $baru->update(['meta_tracking' => null]);
+    }
+
     private function pindahkanReservasi(Transaksi $lama, Transaksi $baru): void
     {
         try {
@@ -285,10 +327,13 @@ class CheckoutService
                     throw $this->sudahDibayar();
                 }
 
-                if ($fresh->status_pembayaran === 'Pending') {
-                    // Stok dan kuota tidak disentuh: reservasinya berpindah ke pengganti.
-                    $fresh->update(['status_pembayaran' => 'Failed', 'meta_tracking' => null]);
-                } else {
+                // Lock cache bisa habis selagi permintaan lain masih menunggu Midtrans.
+                if ($fresh->digantikan()) {
+                    throw new CheckoutRejectedException('Metode pembayaran pesanan ini sudah diganti.');
+                }
+
+                // Pending: stok dan kuota tidak disentuh, reservasinya berpindah ke pengganti.
+                if ($fresh->status_pembayaran !== 'Pending') {
                     // Webhook "cancel" tiba lebih dulu dan sudah melepas reservasi, jadi ambil lagi.
                     $this->reserveReservation($baru);
 
@@ -301,6 +346,7 @@ class CheckoutService
                     }
                 }
 
+                $fresh->update(['status_pembayaran' => 'Failed', 'meta_tracking' => null, 'id_pengganti' => $baru->id]);
                 $baru->update(['status_pembayaran' => 'Pending']);
             });
         } catch (CheckoutRejectedException $e) {

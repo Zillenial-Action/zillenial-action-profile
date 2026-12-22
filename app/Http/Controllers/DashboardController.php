@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\Event;
 use App\Models\Transaksi;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /**
@@ -23,8 +22,8 @@ class DashboardController extends Controller
         $title = 'Dashboard';
 
         $stats = Cache::remember('dashboard_stats', 60, function () {
-            $transaksiStats = DB::table('transaksis')
-                ->whereNull('deleted_at')
+            $transaksiStats = Transaksi::query()
+                ->tanpaDigantikan()
                 ->selectRaw("
                     COUNT(*) as total,
                     SUM(status_pembayaran = 'Success') as sukses,
@@ -32,6 +31,7 @@ class DashboardController extends Controller
                     SUM(CASE WHEN status_pembayaran = 'Success' THEN subtotal ELSE 0 END) as pendapatan,
                     SUM(CASE WHEN status_pembayaran = 'Success' THEN biaya_layanan ELSE 0 END) as biaya_layanan
                 ")
+                ->toBase()
                 ->first();
 
             return [
@@ -45,6 +45,7 @@ class DashboardController extends Controller
         });
 
         $recent = Transaksi::latest('id')
+            ->tanpaDigantikan()
             ->select(['id', 'invoice', 'name', 'email', 'status_pembayaran', 'total_pembayaran', 'tanggal_register', 'created_at'])
             ->take(6)
             ->get();

@@ -26,6 +26,11 @@ class MidtransService
 
     public const CANCEL_GAGAL = 'gagal';
 
+    public const CANCEL_TIDAK_ADA = 'tidak_ada';
+
+    /** Detik. Satu penggantian metode memakai sampai 5 panggilan dan harus selesai sebelum lock-nya habis. */
+    private const BATAS_WAKTU_HTTP = 30;
+
     public function __construct()
     {
         Config::$serverKey = config('midtrans.server_key');
@@ -33,6 +38,12 @@ class MidtransService
         Config::$isProduction = config('midtrans.is_production');
         Config::$isSanitized = config('midtrans.is_sanitized');
         Config::$is3ds = config('midtrans.is_3ds');
+        // Library membaca CURLOPT_HTTPHEADER tanpa isset(), jadi kuncinya harus ada.
+        Config::$curlOptions = [
+            CURLOPT_HTTPHEADER => [],
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => self::BATAS_WAKTU_HTTP,
+        ];
     }
 
     /**
@@ -145,7 +156,8 @@ class MidtransService
      * Batalkan tagihan yang belum dibayar supaya tidak bisa dibayar lagi.
      *
      * Bila Midtrans menolak atau jawabannya tidak sampai, status transaksi ditanyakan ulang:
-     * hasilnya CANCEL_DIBATALKAN hanya jika Midtrans memastikan tagihannya memang sudah mati.
+     * hasilnya CANCEL_DIBATALKAN hanya jika Midtrans memastikan tagihannya memang sudah mati,
+     * dan CANCEL_TIDAK_ADA jika Midtrans tidak mengenal order_id-nya.
      *
      * @return self::CANCEL_*
      */
@@ -165,6 +177,10 @@ class MidtransService
         try {
             $status = Transaction::status($invoice)->transaction_status ?? null;
         } catch (\Throwable $e) {
+            if ((int) $e->getCode() === 404) {
+                return self::CANCEL_TIDAK_ADA;
+            }
+
             $status = null;
         }
 

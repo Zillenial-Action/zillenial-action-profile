@@ -65,16 +65,16 @@ class TransaksiController extends Controller
         // jaring pengaman bila proses mati; normalnya dilepas di finally.
         $lock = Cache::lock('ganti-metode:'.$transaksi->id, 300);
         if (! $lock->get()) {
-            return $this->gagal('Permintaan sebelumnya masih diproses. Tunggu sebentar.', 409);
+            return $this->gagal('Permintaan sebelumnya masih diproses. Tunggu sebentar.', 409, 'in_progress');
         }
 
         try {
             $transaksi->refresh();
 
-            $pengganti = $this->penggantiSebelumnya($transaksi);
-            if (! $pengganti) {
+            // Jawaban permintaan sebelumnya bisa tidak sampai ke browser; kembalikan pengganti yang sama.
+            $pengganti = $transaksi->penggantiTerakhir();
+            if ($pengganti?->status_pembayaran !== 'Pending') {
                 $pengganti = $checkoutService->changePaymentMethod($transaksi, Payment::findOrFail($data['payment_method_id']));
-                Cache::put($this->penggantiKey($transaksi), $pengganti->id, now()->addHour());
             }
 
             return response()->json([
@@ -104,28 +104,8 @@ class TransaksiController extends Controller
         }
     }
 
-    /**
-     * Pengganti yang sudah dibuat permintaan sebelumnya. Dipakai saat jawaban pertama tidak sampai
-     * ke browser, supaya pembeli yang mencoba lagi tetap mendapat pesanan barunya.
-     */
-    private function penggantiSebelumnya(Transaksi $transaksi): ?Transaksi
+    private function gagal(string $message, int $status, ?string $kode = null): JsonResponse
     {
-        if ($transaksi->status_pembayaran !== 'Failed') {
-            return null;
-        }
-
-        return Transaksi::whereKey(Cache::get($this->penggantiKey($transaksi)))
-            ->where('status_pembayaran', 'Pending')
-            ->first();
-    }
-
-    private function penggantiKey(Transaksi $transaksi): string
-    {
-        return 'pengganti-transaksi:'.$transaksi->id;
-    }
-
-    private function gagal(string $message, int $status): JsonResponse
-    {
-        return response()->json(['success' => false, 'message' => $message], $status);
+        return response()->json(['success' => false, 'message' => $message] + ($kode ? ['code' => $kode] : []), $status);
     }
 }

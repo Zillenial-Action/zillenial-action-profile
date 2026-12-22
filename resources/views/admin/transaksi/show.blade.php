@@ -86,6 +86,9 @@
                                             <span class="badge bg-success">Success</span>
                                         @elseif($transaksi->status_pembayaran === 'Failed')
                                             <span class="badge bg-danger">Failed</span>
+                                            @if ($transaksi->digantikan())
+                                                <span class="d-block small text-muted mt-1">Ganti metode, lanjut ke {{ $transaksi->pengganti->invoice ?? 'transaksi lain' }}</span>
+                                            @endif
                                         @else
                                             <span class="badge bg-warning">Pending</span>
                                         @endif

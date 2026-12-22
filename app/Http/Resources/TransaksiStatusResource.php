@@ -9,6 +9,8 @@ class TransaksiStatusResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $pengganti = $this->penggantiTerakhir();
+
         return [
             'invoice'           => $this->invoice,
             'status_pembayaran' => $this->status_pembayaran,
@@ -19,6 +21,10 @@ class TransaksiStatusResource extends JsonResource
             'payment_method_id'    => $this->id_payment,
             'payment_channel'      => $this->payment?->midtrans_payment_type,
             'payment_instructions' => $this->payment_instructions,
+            // Hanya pemegang token pesanan ini yang sampai ke sini, jadi token penggantinya boleh diberikan.
+            'pengganti'         => $pengganti ? ['order_id' => $pengganti->invoice, 'access_token' => $pengganti->public_token] : null,
+            // Checkout-nya sudah tercatat di pixel lewat pesanan sebelumnya.
+            'hasil_ganti_metode' => $this->menggantikan()->exists(),
             'event'             => $this->whenLoaded('event', fn () => [
                 'id'          => $this->event->id,
                 'name'        => $this->event->name,

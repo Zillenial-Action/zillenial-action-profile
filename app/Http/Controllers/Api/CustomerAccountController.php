@@ -13,6 +13,7 @@ class CustomerAccountController extends Controller
     {
         $orders = $request->user('customer')
             ->transaksiQuery()
+            ->tanpaDigantikan()
             ->with('event:id,name,slug,waktu_mulai,nama_tempat')
             ->latest('tanggal_register')
             ->paginate(10);

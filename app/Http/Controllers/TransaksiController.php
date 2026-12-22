@@ -45,7 +45,7 @@ class TransaksiController extends Controller
         $payment = Payment::select(['id', 'name'])->get();
         $events  = Event::orderBy('name')->get(['id', 'name']);
 
-        $data = Transaksi::with(['event:id,name', 'payment:id,name', 'volunteers:id,name,telepon', 'voucher'])
+        $data = Transaksi::with(['event:id,name', 'payment:id,name', 'volunteers:id,name,telepon', 'voucher', 'pengganti:id,invoice'])
             ->orderByDesc('created_at')
             ->paginate(15);
 
@@ -338,7 +338,7 @@ class TransaksiController extends Controller
         $payment = Payment::select(['id', 'name'])->get();
         $events  = Event::orderBy('name')->get(['id', 'name']);
 
-        $query = Transaksi::with(['event:id,name', 'payment:id,name', 'volunteers:id,name,telepon', 'voucher'])
+        $query = Transaksi::with(['event:id,name', 'payment:id,name', 'volunteers:id,name,telepon', 'voucher', 'pengganti:id,invoice'])
             ->orderByDesc('created_at');
 
         $data = $this->applyFilters($query, $request)
@@ -357,7 +357,7 @@ class TransaksiController extends Controller
         $payment = Payment::select(['id', 'name'])->get();
         $events  = Event::orderBy('name')->get(['id', 'name']);
 
-        $query = Transaksi::with(['event:id,name', 'payment:id,name', 'volunteers:id,name,telepon', 'voucher'])
+        $query = Transaksi::with(['event:id,name', 'payment:id,name', 'volunteers:id,name,telepon', 'voucher', 'pengganti:id,invoice'])
             ->orderByDesc('created_at');
 
         $data = $this->applySearch($query, $request)

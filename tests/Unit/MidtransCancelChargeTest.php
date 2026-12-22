@@ -65,7 +65,7 @@ class MidtransCancelChargeTest extends TestCase
             'sudah dibatalkan sebelumnya' => [$ditolak, $status('cancel'), MidtransService::CANCEL_DIBATALKAN],
             'sudah dibayar' => [$ditolak, $status('settlement'), MidtransService::CANCEL_LUNAS],
             'masih pending' => [$ditolak, $status('pending'), MidtransService::CANCEL_GAGAL],
-            'tidak ditemukan' => [['status_code' => '404'], ['status_code' => '404'], MidtransService::CANCEL_GAGAL],
+            'tidak ditemukan' => [['status_code' => '404'], ['status_code' => '404'], MidtransService::CANCEL_TIDAK_ADA],
             'midtrans tidak menjawab' => [[], [], MidtransService::CANCEL_GAGAL],
         ];
     }

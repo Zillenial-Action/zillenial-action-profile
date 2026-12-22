@@ -59,6 +59,21 @@ class TransaksiExportTest extends TestCase
         $this->assertSame('dd-mm-yyyy hh:mm', $sheet->getStyle('K2')->getNumberFormat()->getFormatCode());
     }
 
+    public function test_export_marks_orders_replaced_by_a_payment_method_change(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $baru = Transaksi::factory()->create(['status_pembayaran' => 'Pending', 'created_at' => now()]);
+        Transaksi::factory()->create(['status_pembayaran' => 'Failed', 'id_pengganti' => $baru->id, 'created_at' => now()->subMinute()]);
+        Transaksi::factory()->create(['status_pembayaran' => 'Failed', 'created_at' => now()->subMinutes(2)]);
+
+        $sheet = $this->sheetFrom($this->get(route('transaksi.export'))->assertOk());
+
+        $this->assertSame(['Pending', 'Failed (diganti)', 'Failed'], array_map(
+            fn (int $baris) => $sheet->getCell("L{$baris}")->getValue(), [2, 3, 4]
+        ));
+    }
+
     public function test_export_includes_utm_columns(): void
     {
         $this->actingAs(User::factory()->create());

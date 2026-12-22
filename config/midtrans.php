@@ -25,6 +25,8 @@ return [
     'payment_expiry_minutes' => (int) env('MIDTRANS_PAYMENT_EXPIRY_MINUTES', 15),
     'expiry_grace_minutes'   => (int) env('MIDTRANS_EXPIRY_GRACE_MINUTES', 15),
     'pending_ttl_hours'      => (int) env('MIDTRANS_PENDING_TTL_HOURS', 25),
+    // Metode pembayaran hanya bisa diganti selama ini sejak pesanan pertama dibuat.
+    'change_method_max_minutes' => max(60, (int) env('MIDTRANS_PAYMENT_EXPIRY_MINUTES', 15)),
 
     /*
     | URL Snap Midtrans (otomatis dipilih berdasarkan is_production)

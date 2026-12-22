@@ -149,7 +149,12 @@
                             @forelse ($data as $item)
                                 <tr>
                                     <td>{{ $loop->iteration }}</td>
-                                    <td class="fw-semibold">{{ $item->invoice }}</td>
+                                    <td class="fw-semibold">
+                                        {{ $item->invoice }}
+                                        @if ($item->digantikan())
+                                            <div class="small fw-normal text-muted">Ganti metode, lanjut ke {{ $item->pengganti->invoice ?? 'transaksi lain' }}</div>
+                                        @endif
+                                    </td>
                                     <td>{{ $item->event->name }}</td>
                                     <td>{{ $item->name }}</td>
                                     <td>{{ $item->email }}</td>

@@ -81,7 +81,7 @@ class ExportTransaksi implements FromQuery, ShouldAutoSize, WithColumnFormatting
             $row->voucher?->nilai_diskon,
             $row->total_pembayaran,
             $this->toExcelDate($row->tanggal_register),
-            $row->status_pembayaran,
+            $row->digantikan() ? 'Failed (diganti)' : $row->status_pembayaran,
             $this->toExcelDate($row->tanggal_pembayaran),
             $row->payment?->name,
             $row->utm_source,

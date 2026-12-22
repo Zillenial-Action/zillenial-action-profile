@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
@@ -67,6 +69,7 @@ class Transaksi extends Model
         'id_payment',
         'id_voucher',
         'id_customer',
+        'id_pengganti',
         'utm_source',
         'utm_medium',
         'utm_campaign',
@@ -200,6 +203,55 @@ class Transaksi extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class, 'id_customer');
+    }
+
+    /**
+     * Transaksi yang menggantikan transaksi ini saat pembeli mengganti metode pembayaran.
+     */
+    public function pengganti(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'id_pengganti');
+    }
+
+    /**
+     * Transaksi sebelumnya yang digantikan oleh transaksi ini.
+     */
+    public function menggantikan(): HasOne
+    {
+        return $this->hasOne(self::class, 'id_pengganti');
+    }
+
+    /**
+     * Transaksi yang digantikan bukan pesanan gagal. Bila admin mengaktifkannya lagi atau
+     * pembayarannya ternyata masuk, statusnya bukan Failed dan ia kembali dihitung.
+     */
+    public function digantikan(): bool
+    {
+        return $this->id_pengganti !== null && $this->status_pembayaran === 'Failed';
+    }
+
+    /**
+     * Pengganti paling akhir; metode pembayaran bisa diganti lebih dari sekali.
+     */
+    public function penggantiTerakhir(): ?self
+    {
+        $terakhir = $this->digantikan() ? $this->pengganti : null;
+
+        while ($terakhir?->digantikan() && $terakhir->pengganti) {
+            $terakhir = $terakhir->pengganti;
+        }
+
+        return $terakhir;
+    }
+
+    /**
+     * Satu pesanan pembeli = satu baris: abaikan transaksi yang sudah digantikan.
+     */
+    public function scopeTanpaDigantikan(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->whereNull('id_pengganti')
+            ->orWhere('status_pembayaran', '!=', 'Failed'));
     }
 
     /**

@@ -23,6 +23,7 @@ class UtmReportController extends Controller
         ]);
 
         $base = Transaksi::query()
+            ->tanpaDigantikan()
             ->when($filters['dari'] ?? null, fn ($q, $dari) => $q->where('tanggal_register', '>=', $dari))
             ->when($filters['sampai'] ?? null, fn ($q, $sampai) => $q->where('tanggal_register', '<', now()->parse($sampai)->addDay()->startOfDay()))
             ->when($filters['id_event'] ?? null, fn ($q, $eventId) => $q->where('id_event', $eventId));

@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use Midtrans\Config;
 use Midtrans\CoreApi;
 use Midtrans\Snap;
+use Midtrans\Transaction;
 
 /**
  * Class MidtransService
@@ -19,6 +20,17 @@ use Midtrans\Snap;
  */
 class MidtransService
 {
+    public const CANCEL_DIBATALKAN = 'dibatalkan';
+
+    public const CANCEL_LUNAS = 'lunas';
+
+    public const CANCEL_GAGAL = 'gagal';
+
+    public const CANCEL_TIDAK_ADA = 'tidak_ada';
+
+    /** Detik. Satu penggantian metode memakai sampai 5 panggilan dan harus selesai sebelum lock-nya habis. */
+    private const BATAS_WAKTU_HTTP = 30;
+
     public function __construct()
     {
         Config::$serverKey = config('midtrans.server_key');
@@ -26,6 +38,12 @@ class MidtransService
         Config::$isProduction = config('midtrans.is_production');
         Config::$isSanitized = config('midtrans.is_sanitized');
         Config::$is3ds = config('midtrans.is_3ds');
+        // Library membaca CURLOPT_HTTPHEADER tanpa isset(), jadi kuncinya harus ada.
+        Config::$curlOptions = [
+            CURLOPT_HTTPHEADER => [],
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => self::BATAS_WAKTU_HTTP,
+        ];
     }
 
     /**
@@ -135,6 +153,55 @@ class MidtransService
     }
 
     /**
+     * Batalkan tagihan yang belum dibayar supaya tidak bisa dibayar lagi.
+     *
+     * Bila Midtrans menolak atau jawabannya tidak sampai, status transaksi ditanyakan ulang:
+     * hasilnya CANCEL_DIBATALKAN hanya jika Midtrans memastikan tagihannya memang sudah mati,
+     * dan CANCEL_TIDAK_ADA jika Midtrans tidak mengenal order_id-nya.
+     *
+     * @return self::CANCEL_*
+     */
+    public function cancelCharge(string $invoice): string
+    {
+        $kodeCancel = null;
+
+        try {
+            $kodeCancel = (string) Transaction::cancel($invoice);
+            if ($kodeCancel === '200') {
+                return self::CANCEL_DIBATALKAN;
+            }
+        } catch (\Throwable $e) {
+            $kodeCancel = (string) $e->getCode();
+        }
+
+        try {
+            $status = Transaction::status($invoice)->transaction_status ?? null;
+        } catch (\Throwable $e) {
+            if ((int) $e->getCode() === 404) {
+                return self::CANCEL_TIDAK_ADA;
+            }
+
+            $status = null;
+        }
+
+        if (in_array($status, ['cancel', 'expire', 'deny', 'failure'], true)) {
+            return self::CANCEL_DIBATALKAN;
+        }
+
+        if (in_array($status, ['settlement', 'capture'], true)) {
+            return self::CANCEL_LUNAS;
+        }
+
+        Log::warning('Midtrans: tagihan belum bisa dibatalkan', [
+            'invoice'     => $invoice,
+            'kode_cancel' => $kodeCancel,
+            'status'      => $status,
+        ]);
+
+        return self::CANCEL_GAGAL;
+    }
+
+    /**
      * Rincian item Snap. Midtrans menolak transaksi bila jumlah price x quantity tidak sama
      * dengan gross_amount, jadi tiket = total dikurangi biaya layanan.
      *
@@ -177,6 +244,10 @@ class MidtransService
             $va = (array) $response['va_numbers'][0];
             $instructions['bank'] = $va['bank'] ?? null;
             $instructions['va_number'] = $va['va_number'] ?? null;
+        } elseif (! empty($response['permata_va_number'])) {
+            // Permata tidak memakai va_numbers; nomornya ada di field tersendiri tanpa nama bank.
+            $instructions['bank'] = 'permata';
+            $instructions['va_number'] = $response['permata_va_number'];
         }
 
         if (! empty($response['bill_key'])) {

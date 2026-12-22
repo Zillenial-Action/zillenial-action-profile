@@ -7,8 +7,10 @@ use App\Models\Event;
 use App\Models\KodeVoucher;
 use App\Models\Payment;
 use App\Models\Transaksi;
+use App\Services\CheckoutService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class MidtransNotificationReleaseTest extends TestCase
@@ -157,5 +159,42 @@ class MidtransNotificationReleaseTest extends TestCase
         $this->assertSame('Success', $transaksi->fresh()->status_pembayaran);
         $this->assertSame(10, $event->fresh()->jumlah_tiket);
         $this->assertSame(5, $voucher->fresh()->digunakan);
+    }
+
+    #[TestWith(['settlement', '200', \RuntimeException::class])]
+    #[TestWith(['settlement', '200', \TypeError::class])]
+    #[TestWith(['expire', '202', \RuntimeException::class])]
+    public function test_failure_on_our_side_asks_midtrans_to_retry(string $status, string $code, string $error): void
+    {
+        $transaksi = Transaksi::factory()->create([
+            'id_event' => Event::factory()->create(['jumlah_tiket' => 8, 'status' => true])->id,
+            'status_pembayaran' => 'Pending',
+        ]);
+        $this->mock(CheckoutService::class, function ($mock) use ($error) {
+            $mock->shouldReceive('materializeVolunteers', 'releaseReservation')->andThrow(new $error('Gagal.'));
+        });
+
+        $this->notify($transaksi->invoice, $status, $code, '100000.00')->assertStatus(503);
+
+        $this->assertSame('Pending', $transaksi->fresh()->status_pembayaran);
+    }
+
+    #[TestWith([['signature_key' => 'palsu']])]
+    #[TestWith([['order_id' => ['x']]])]
+    #[TestWith([['signature_key' => ['x']]])]
+    public function test_invalid_notification_is_rejected_without_asking_for_more_retries(array $fields): void
+    {
+        $transaksi = Transaksi::factory()->create(['status_pembayaran' => 'Pending']);
+        config(['midtrans.server_key' => 'server-test-key']);
+
+        $this->postJson('/midtrans/notification', $fields + [
+            'order_id' => $transaksi->invoice,
+            'transaction_status' => 'settlement',
+            'status_code' => '200',
+            'gross_amount' => '100000.00',
+            'signature_key' => hash('sha512', $transaksi->invoice.'200100000.00server-test-key'),
+        ])->assertStatus(400);
+
+        $this->assertSame('Pending', $transaksi->fresh()->status_pembayaran);
     }
 }
